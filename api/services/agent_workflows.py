@@ -9,7 +9,7 @@ from api.core.config import settings
 
 _async_cache: Dict[str, Any] = {}
 CACHE_TTL = 3600
-CACHE_VERSION = "v3_formatted"
+CACHE_VERSION = "v4_serverless_fastpath"
 
 
 class AgentWorkflows:
@@ -23,6 +23,14 @@ class AgentWorkflows:
             except Exception as e:
                 logger.error(f"Failed to fetch {url}: {e}")
                 return ""
+
+    @staticmethod
+    def _snippet_from_search_result(result: Dict[str, Any]) -> str:
+        for key in ("snippet", "description", "content", "text", "summary"):
+            value = result.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        return ""
 
     async def process_query(self, query: str, query_type: QueryType) -> QueryResponse:
         cache_key = f"{CACHE_VERSION}:{query_type.value}:{query}"
@@ -61,17 +69,36 @@ class AgentWorkflows:
             if isinstance(result, dict)
         ][: len(urls)]
 
-        logger.info(f"Fetching {len(urls)} URLs concurrently...")
-        fetch_tasks = [self._safe_fetch(url) for url in urls]
-        fetched_contents = await asyncio.gather(*fetch_tasks)
-
         valid_contents = []
         valid_urls = []
 
-        for i, content in enumerate(fetched_contents):
-            if content:
-                valid_contents.append(f"Source: {titles[i]} ({urls[i]})\nContent:\n{content[:15000]}")
-                valid_urls.append(urls[i])
+        if settings.use_search_snippets_only:
+            logger.info(
+                "Using search-snippet fast path (skip full fetch) for serverless runtime"
+            )
+            for result in search_results:
+                if not isinstance(result, dict):
+                    continue
+                url = result.get("url")
+                if not url:
+                    continue
+                title = result.get("title", "Unknown Source")
+                snippet = self._snippet_from_search_result(result)
+                if not snippet:
+                    continue
+                valid_contents.append(
+                    f"Source: {title} ({url})\nSnippet:\n{snippet[:2500]}"
+                )
+                valid_urls.append(url)
+        else:
+            logger.info(f"Fetching {len(urls)} URLs concurrently...")
+            fetch_tasks = [self._safe_fetch(url) for url in urls]
+            fetched_contents = await asyncio.gather(*fetch_tasks)
+
+            for i, content in enumerate(fetched_contents):
+                if content:
+                    valid_contents.append(f"Source: {titles[i]} ({urls[i]})\nContent:\n{content[:15000]}")
+                    valid_urls.append(urls[i])
 
         combined_context = "\n\n---\n\n".join(valid_contents)
 

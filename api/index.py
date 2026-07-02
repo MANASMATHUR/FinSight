@@ -12,10 +12,11 @@ import openai
 
 app = FastAPI(title="FinSight Vietnam API", version="1.0.0")
 
+_cors_origins = settings.allowed_origins
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_cors_origins,
+    allow_credentials="*" not in _cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -106,8 +107,11 @@ async def health_check():
     return {
         "status": "ok",
         "configured": settings.is_configured,
-        "vercel": settings.is_vercel,
+        "runtime": settings.runtime,
         "workflow_timeout_seconds": settings.workflow_timeout_seconds,
+        "use_search_snippets_only": settings.use_search_snippets_only,
+        "llm_model": settings.llm_model,
+        "cors_origins": settings.allowed_origins,
     }
 
 @app.post("/api/v1/intelligence/query", response_model=QueryResponse)
