@@ -25,6 +25,19 @@ async def global_exception_handler(request: Request, exc: Exception):
         content={"error": {"code": "INTERNAL_SERVER_ERROR", "message": "An unexpected error occurred."}}
     )
 
+@app.exception_handler(httpx.HTTPStatusError)
+async def httpx_status_exception_handler(request: Request, exc: httpx.HTTPStatusError):
+    logger.error(f"Upstream API HTTP error: {exc.response.status_code} — {exc}")
+    message = "An upstream service (TinyFish) returned an error."
+    if exc.response.status_code == 401:
+        message = "Invalid TinyFish API key. Check TINYFISH_API_KEY in your .env file."
+    elif exc.response.status_code == 429:
+        message = "TinyFish rate limit exceeded. Please wait and try again."
+    return JSONResponse(
+        status_code=502,
+        content={"error": {"code": "BAD_GATEWAY", "message": message}},
+    )
+
 @app.exception_handler(httpx.RequestError)
 async def httpx_request_exception_handler(request: Request, exc: httpx.RequestError):
     logger.error(f"Upstream API network error: {exc}")
@@ -63,38 +76,8 @@ async def get_intelligence_query(query: str, query_type: str = "general"):
     )
     return response
 
-@app.get("/api/v1/swarm/feed")
-async def get_swarm_feed():
-    """
-    Returns recent activity logs of the TinyFish agents.
-    In a fully productionized system, this would stream from a log aggregator (e.g. Datadog/Elastic).
-    For now, we fetch the recent cache keys to show what agents are currently processing.
-    """
-    # Exposing internal cache keys as 'active tasks' for the swarm feed
-    from api.services.agent_workflows import _async_cache
-    import time
-    
-    active_tasks = []
-    for key, val in _async_cache.items():
-        time_left = int(val["expires_at"] - time.time())
-        if time_left > 0:
-            active_tasks.append({
-                "agent_id": f"Agent-{hash(key) % 1000:03d}",
-                "task": f"Monitoring {key.split(':')[0]}",
-                "target": key.split(':')[1],
-                "status": "cached",
-                "expires_in": time_left
-            })
-            
-    # Add a real-time 'current query' if we had a global state, but for now we can just return the cache
-    return {"feed": active_tasks}
-
 @app.get("/api/v1/market/ticker")
 async def get_market_ticker():
-    """
-    Fetches real-time rent indices or pricing data for the ticker tape.
-    """
-    # Trigger a real query to TinyFish for HCMC and Hanoi rent averages
     response_hcmc = await agent_workflows.process_query(
         query="Current average commercial real estate rent per square meter in Ho Chi Minh City District 1",
         query_type=QueryType.REAL_ESTATE
@@ -110,28 +93,4 @@ async def get_market_ticker():
             {"label": "HCMC D1 RENT", "value": response_hcmc.results[0].summary[:50] if response_hcmc.results else "Fetching..."},
             {"label": "HANOI HOAN KIEM RENT", "value": response_hanoi.results[0].summary[:50] if response_hanoi.results else "Fetching..."}
         ]
-    }
-
-@app.get("/api/v1/market/radar")
-async def get_market_radar(industry: str = "mobility"):
-    """
-    Fetches structured data for the competitor radar chart.
-    """
-    if industry.lower() == "mobility":
-        query = "Compare current base fares and per-km pricing for Grab, Be, and Xanh SM in Vietnam"
-        q_type = QueryType.MOBILITY
-    elif industry.lower() == "real_estate":
-        query = "Compare average office rental yields in HCMC vs Hanoi vs Da Nang"
-        q_type = QueryType.REAL_ESTATE
-    else:
-        query = "Compare top 3 competitors in Vietnam for " + industry
-        q_type = QueryType.GENERAL
-        
-    response = await agent_workflows.process_query(query=query, query_type=q_type)
-    
-    # In a perfect world, the LLM synthesis would return strict JSON.
-    # We will pass the raw synthesis to the frontend to visualize or parse.
-    return {
-        "industry": industry,
-        "synthesis": response.results[0].summary if response.results else "No data available."
     }
