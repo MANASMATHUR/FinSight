@@ -42,8 +42,12 @@ class TinyFishClient:
             response.raise_for_status()
             data = response.json()
             results = data.get("results", [])
-            logger.info(f"TinyFish Search returned {len(results)} results")
-            return results[:limit]
+            if not isinstance(results, list):
+                logger.warning(f"TinyFish Search returned unexpected results type: {type(results)}")
+                results = []
+            normalized = [item for item in results if isinstance(item, dict)]
+            logger.info(f"TinyFish Search returned {len(normalized)} results")
+            return normalized[:limit]
 
     @retry(
         stop=stop_after_attempt(3),
@@ -64,7 +68,7 @@ class TinyFishClient:
                 FETCH_URL,
                 headers=self.headers,
                 json=payload,
-                timeout=max(self.timeout, 150),
+                timeout=max(self.timeout, settings.tinyfish_fetch_timeout_seconds),
             )
             response.raise_for_status()
             data = response.json()

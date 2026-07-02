@@ -26,13 +26,13 @@ class LLMClient:
 
         try:
             response = await self.client.chat.completions.create(
-                model="gpt-4o",
+                model=settings.llm_model,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_message},
                 ],
                 temperature=0.1,
-                max_tokens=2000,
+                max_tokens=settings.llm_max_tokens,
                 timeout=settings.timeout_seconds,
                 response_format={"type": "json_object"},
             )

@@ -86,9 +86,14 @@ export async function runIntelligenceQuery(
   });
 
   if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as ApiError | null;
+    const body = (await res.json().catch(() => null)) as
+      | ApiError
+      | { detail?: string }
+      | null;
     const message =
-      body?.error?.message ?? `Request failed with status ${res.status}`;
+      (body && 'error' in body && body.error?.message) ||
+      (body && 'detail' in body && typeof body.detail === 'string' ? body.detail : null) ||
+      `Request failed with status ${res.status}`;
     throw new Error(message);
   }
 

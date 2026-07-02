@@ -38,7 +38,9 @@ class AgentWorkflows:
 
         logger.info(f"Processing new query: '{query}' (Type: {query_type.value})")
 
-        search_results = await tinyfish_client.search(query=query, limit=3)
+        search_results = await tinyfish_client.search(
+            query=query, limit=settings.search_result_limit
+        )
         if not search_results:
             logger.warning(f"No search results found for query: {query}")
             return QueryResponse(
@@ -48,8 +50,16 @@ class AgentWorkflows:
                 query_type=query_type,
             )
 
-        urls = [result.get("url") for result in search_results if result.get("url")]
-        titles = [result.get("title", "Unknown Source") for result in search_results]
+        urls = [
+            result.get("url")
+            for result in search_results
+            if isinstance(result, dict) and result.get("url")
+        ]
+        titles = [
+            result.get("title", "Unknown Source")
+            for result in search_results
+            if isinstance(result, dict)
+        ][: len(urls)]
 
         logger.info(f"Fetching {len(urls)} URLs concurrently...")
         fetch_tasks = [self._safe_fetch(url) for url in urls]

@@ -1,9 +1,12 @@
+import asyncio
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.exceptions import RequestValidationError
 from api.models.schemas import QueryRequest, QueryResponse, QueryType
 from api.services.agent_workflows import agent_workflows
+from api.core.config import settings
 from api.core.logger import logger
 import openai
 
@@ -16,6 +19,20 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    return JSONResponse(
+        status_code=422,
+        content={"error": {"code": "VALIDATION_ERROR", "message": "Invalid request payload.", "details": exc.errors()}},
+    )
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"error": {"code": "HTTP_ERROR", "message": str(exc.detail)}},
+    )
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
@@ -54,23 +71,57 @@ async def openai_exception_handler(request: Request, exc: openai.APIError):
         content={"error": {"code": "LLM_ERROR", "message": "Failed to generate synthesis from the LLM."}}
     )
 
+def _ensure_api_configured() -> None:
+    if settings.is_configured:
+        return
+    raise HTTPException(
+        status_code=503,
+        detail=(
+            "API keys are not configured. Set TINYFISH_API_KEY and OPENAI_API_KEY "
+            "in Vercel → Project → Settings → Environment Variables (Production)."
+        ),
+    )
+
+async def _run_intelligence_query(query: str, query_type: QueryType) -> QueryResponse:
+    _ensure_api_configured()
+    try:
+        return await asyncio.wait_for(
+            agent_workflows.process_query(query=query, query_type=query_type),
+            timeout=settings.workflow_timeout_seconds,
+        )
+    except asyncio.TimeoutError as exc:
+        logger.error(
+            f"Workflow timed out after {settings.workflow_timeout_seconds}s for query: {query}"
+        )
+        raise HTTPException(
+            status_code=504,
+            detail=(
+                "Analysis timed out. Intelligence queries need Vercel Pro (60s function limit) "
+                "or a shorter query. Try again or reduce source load."
+            ),
+        ) from exc
+
+@app.get("/api/v1/health")
+async def health_check():
+    return {
+        "status": "ok",
+        "configured": settings.is_configured,
+        "vercel": settings.is_vercel,
+        "workflow_timeout_seconds": settings.workflow_timeout_seconds,
+    }
+
 @app.post("/api/v1/intelligence/query", response_model=QueryResponse)
 async def query_intelligence(request: QueryRequest):
     logger.info(f"Received query request: {request.query_type}")
-    response = await agent_workflows.process_query(
-        query=request.query,
-        query_type=request.query_type
-    )
-    return response
+    return await _run_intelligence_query(request.query, request.query_type)
 @app.get("/api/v1/intelligence/query")
 async def get_intelligence_query(query: str, query_type: str = "general"):
     """Legacy GET endpoint for quick testing"""
     logger.info(f"Received GET query request: {query_type}")
-    response = await agent_workflows.process_query(
-        query=query,
-        query_type=QueryType(query_type) if query_type in [q.value for q in QueryType] else QueryType.GENERAL
+    return await _run_intelligence_query(
+        query,
+        QueryType(query_type) if query_type in [q.value for q in QueryType] else QueryType.GENERAL,
     )
-    return response
 
 @app.get("/api/v1/market/ticker")
 async def get_market_ticker():
