@@ -1,6 +1,6 @@
-# FinSight Enterprise: Vietnamese Market Expansion & Ops Agent
+# FinSight : Vietnamese Market Expansion & Ops Agent
 
-FinSight Enterprise is a production-grade Agentic AI workflow engine designed specifically for B2B intelligence, operations automation, and expansion strategy in the Vietnamese market. 
+FinSight is a Agentic AI workflow engine designed specifically for B2B intelligence, operations automation, and expansion strategy in the Vietnamese market. 
 
 Targeting enterprise teams in **Mobility, Real Estate, F&B, and Retail**, FinSight automates the highly manual process of cross-referencing competitor pricing, logistical density, and commercial leasing rates across localized platforms.
 
@@ -36,7 +36,7 @@ LLMs have strict token limits. Feeding raw HTML from 5 different GrabFood pages 
 
 ## Design & UI Architecture
 
-FinSight Enterprise features a bespoke, premium React/Tailwind frontend designed to bridge the gap between physical market presence and digital intelligence.
+FinSight features a bespoke, premium React/Tailwind frontend designed to bridge the gap between physical market presence and digital intelligence.
 
 ### 1. Dynamic Vietnamese Skylines
 The UI features custom-crafted SVG skylines highlighting iconic architecture in Vietnam.
