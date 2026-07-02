@@ -1,6 +1,7 @@
 import httpx
+from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from api.models.schemas import QueryRequest, QueryResponse, QueryType
 from api.services.agent_workflows import agent_workflows
@@ -54,9 +55,7 @@ async def openai_exception_handler(request: Request, exc: openai.APIError):
         content={"error": {"code": "LLM_ERROR", "message": "Failed to generate synthesis from the LLM."}}
     )
 
-@app.get("/")
-def read_root():
-    return {"message": "Welcome to FinSight Vietnam API. Go to /docs for documentation."}
+STATIC_DIR = Path(__file__).resolve().parent.parent / "public"
 
 @app.post("/api/v1/intelligence/query", response_model=QueryResponse)
 async def query_intelligence(request: QueryRequest):
@@ -94,3 +93,33 @@ async def get_market_ticker():
             {"label": "HANOI HOAN KIEM RENT", "value": response_hanoi.results[0].summary[:50] if response_hanoi.results else "Fetching..."}
         ]
     }
+
+def _serve_static(path: str) -> FileResponse:
+    file_path = (STATIC_DIR / path).resolve()
+    if not str(file_path).startswith(str(STATIC_DIR.resolve())):
+        raise HTTPException(status_code=404, detail="Not found")
+    if not file_path.is_file():
+        raise HTTPException(status_code=404, detail="Not found")
+    return FileResponse(file_path)
+
+@app.get("/", include_in_schema=False)
+async def serve_frontend():
+    index = STATIC_DIR / "index.html"
+    if not index.is_file():
+        raise HTTPException(
+            status_code=503,
+            detail="Frontend not built. Run: npm run build --prefix frontend",
+        )
+    return FileResponse(index, media_type="text/html")
+
+@app.get("/{path:path}", include_in_schema=False)
+async def serve_static_or_spa(path: str):
+    if path.startswith("api/"):
+        raise HTTPException(status_code=404, detail="Not found")
+    file_path = STATIC_DIR / path
+    if file_path.is_file():
+        return _serve_static(path)
+    index = STATIC_DIR / "index.html"
+    if index.is_file():
+        return FileResponse(index, media_type="text/html")
+    raise HTTPException(status_code=404, detail="Not found")
