@@ -36,6 +36,27 @@ class StructuredReport(BaseModel):
     caveats: List[str] = Field(default_factory=list)
 
 
+class PipelineEvent(BaseModel):
+    stage: str = Field(..., description="search | fetch | preflight | synthesize")
+    message: str
+    url: Optional[str] = None
+    status: Optional[str] = Field(None, description="ok | failed | warn | skipped | pending")
+    meta: Optional[Dict[str, Any]] = None
+
+
+class DataQuality(BaseModel):
+    score: float = Field(..., ge=0.0, le=1.0)
+    tier: str = Field(..., description="high | medium | low | insufficient")
+    sources_discovered: int = 0
+    sources_fetched: int = 0
+    sources_with_content: int = 0
+    weak_metrics_count: int = 0
+    low_signal_sources: int = 0
+    verified_metrics_count: int = 0
+    coverage_gaps: List[str] = Field(default_factory=list)
+    reasons: List[str] = Field(default_factory=list)
+
+
 class IntelligenceResult(BaseModel):
     title: str = Field(..., description="Title of the finding")
     summary: str = Field(..., description="Short executive summary for legacy clients")
@@ -49,3 +70,5 @@ class QueryResponse(BaseModel):
     results: List[IntelligenceResult]
     analysis: str = Field(..., description="Overall market analysis based on the results")
     query_type: Optional[QueryType] = None
+    data_quality: Optional[DataQuality] = None
+    pipeline: List[PipelineEvent] = Field(default_factory=list)

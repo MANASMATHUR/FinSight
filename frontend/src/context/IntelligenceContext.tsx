@@ -7,16 +7,19 @@ import React, {
 } from 'react';
 import { toast } from 'sonner';
 import {
-  runIntelligenceQuery,
+  runIntelligenceQueryStream,
+  type PipelineEvent,
   type QueryResponse,
   type QueryType,
+  type SourcePreflight,
 } from '../lib/api';
 
-export type PipelineStage = 'search' | 'fetch' | 'synthesize';
+export type PipelineStage = 'search' | 'fetch' | 'preflight' | 'synthesize';
 
 export interface StageLogs {
   search: string[];
   fetch: string[];
+  preflight: string[];
   synthesize: string[];
 }
 
@@ -28,55 +31,61 @@ interface IntelligenceContextValue {
   lastResponse: QueryResponse | null;
   error: string | null;
   stageLogs: StageLogs;
+  sourcePreflight: SourcePreflight | null;
   runQuery: (query: string, queryType: QueryType) => Promise<void>;
 }
 
-const emptyLogs: StageLogs = { search: [], fetch: [], synthesize: [] };
+const emptyLogs: StageLogs = { search: [], fetch: [], preflight: [], synthesize: [] };
 
 const IntelligenceContext = createContext<IntelligenceContextValue | null>(null);
 
-const STAGE_DELAYS_MS = 2000;
+function stageFromEvent(event: PipelineEvent): PipelineStage | null {
+  if (
+    event.stage === 'search' ||
+    event.stage === 'fetch' ||
+    event.stage === 'preflight' ||
+    event.stage === 'synthesize'
+  ) {
+    return event.stage;
+  }
+  return null;
+}
 
-function buildLogsFromResponse(
-  query: string,
-  response: QueryResponse
-): StageLogs {
-  const result = response.results[0];
-  const sources = result?.source_urls ?? [];
-  const structured = result?.structured;
+function formatPipelineLog(event: PipelineEvent): string {
+  const prefix =
+    event.status === 'failed'
+      ? '✗'
+      : event.status === 'warn'
+        ? '⚠'
+        : event.status === 'ok'
+          ? '✓'
+          : '→';
+  return `${prefix} ${event.message}`;
+}
 
+function preflightFromEvent(event: PipelineEvent): SourcePreflight | null {
+  const meta = event.meta;
+  if (!meta || typeof meta !== 'object') return null;
+  const discovered = Number(meta.discovered);
+  const usable = Number(meta.usable);
+  const social = Number(meta.social);
+  if (Number.isNaN(discovered) && Number.isNaN(usable)) return null;
   return {
-    search: [
-      `→ query: "${query.slice(0, 60)}${query.length > 60 ? '…' : ''}"`,
-      `→ type: ${response.query_type ?? 'general'}`,
-      sources.length > 0
-        ? `→ discovered ${sources.length} source(s)`
-        : '→ no sources returned',
-    ],
-    fetch: sources.length
-      ? sources.map((url, i) => {
-          try {
-            const host = new URL(url).hostname.replace('www.', '');
-            return `→ fetched [${i + 1}] ${host}`;
-          } catch {
-            return `→ fetched [${i + 1}] ${url}`;
-          }
-        })
-      : ['→ no pages fetched'],
-    synthesize: structured
-      ? [
-          `→ headline: ${structured.headline}`,
-          structured.intelligence_brief
-            ? `→ brief: ${structured.intelligence_brief.replace(/\*\*/g, '').slice(0, 80)}…`
-            : `→ ${structured.metrics.length} KPIs extracted`,
-          `→ ${structured.key_findings.length} findings · structured report ✓`,
-        ]
-      : [
-          result?.summary
-            ? `→ summary: ${result.summary.slice(0, 100)}…`
-            : '→ synthesis unavailable',
-          '→ delivered ✓',
-        ],
+    discovered: Number.isNaN(discovered) ? 0 : discovered,
+    usable: Number.isNaN(usable) ? 0 : usable,
+    social: Number.isNaN(social) ? 0 : social,
+    verifiedMetrics:
+      meta.verified_metrics != null ? Number(meta.verified_metrics) : undefined,
+    status: event.status,
+  };
+}
+
+function appendPipelineEvent(logs: StageLogs, event: PipelineEvent): StageLogs {
+  const stage = stageFromEvent(event);
+  if (!stage) return logs;
+  return {
+    ...logs,
+    [stage]: [...logs[stage], formatPipelineLog(event)],
   };
 }
 
@@ -88,6 +97,7 @@ export function IntelligenceProvider({ children }: { children: React.ReactNode }
   const [lastResponse, setLastResponse] = useState<QueryResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stageLogs, setStageLogs] = useState<StageLogs>(emptyLogs);
+  const [sourcePreflight, setSourcePreflight] = useState<SourcePreflight | null>(null);
   const runIdRef = useRef(0);
 
   const runQuery = useCallback(async (query: string, queryType: QueryType) => {
@@ -104,27 +114,61 @@ export function IntelligenceProvider({ children }: { children: React.ReactNode }
     setCurrentQueryType(queryType);
     setLastResponse(null);
     setStageLogs(emptyLogs);
+    setSourcePreflight(null);
     setActiveStage('search');
 
-    const stageTimer = window.setInterval(() => {
-      if (runIdRef.current !== runId) return;
-      setActiveStage((prev) => {
-        if (prev === 'search') return 'fetch';
-        if (prev === 'fetch') return 'synthesize';
-        return prev;
-      });
-    }, STAGE_DELAYS_MS);
-
     try {
-      const response = await runIntelligenceQuery(trimmed, queryType);
+      const response = await runIntelligenceQueryStream(trimmed, queryType, (event) => {
+        if (runIdRef.current !== runId) return;
+        const stage = stageFromEvent(event);
+        if (stage) setActiveStage(stage);
+        setStageLogs((prev) => appendPipelineEvent(prev, event));
+
+        if (event.stage === 'preflight') {
+          const snapshot = preflightFromEvent(event);
+          if (snapshot) setSourcePreflight(snapshot);
+        }
+
+        if (event.stage === 'synthesize' && event.message.includes('verified metric')) {
+          const match = event.message.match(/extracted (\d+) verified metric/);
+          if (match) {
+            setSourcePreflight((prev) =>
+              prev
+                ? { ...prev, verifiedMetrics: Number(match[1]) }
+                : {
+                    discovered: 0,
+                    usable: 0,
+                    social: 0,
+                    verifiedMetrics: Number(match[1]),
+                    status: event.status,
+                  }
+            );
+          }
+        }
+      });
+
       if (runIdRef.current !== runId) return;
 
       setLastResponse(response);
-      setStageLogs(buildLogsFromResponse(trimmed, response));
       setActiveStage(null);
 
+      if (response.data_quality) {
+        setSourcePreflight((prev) => ({
+          ...prev,
+          discovered: response.data_quality!.sources_discovered,
+          usable: response.data_quality!.sources_with_content,
+          social: response.data_quality!.low_signal_sources,
+          verifiedMetrics: response.data_quality!.verified_metrics_count,
+          status: response.status,
+        }));
+      }
+
       if (response.status === 'success') {
-        toast.success('Analysis complete.');
+        toast.success('Analysis complete — high-confidence brief.');
+      } else if (response.status === 'partial') {
+        toast.warning('Partial brief — verify sources before acting.');
+      } else if (response.status === 'insufficient_data') {
+        toast.error('Insufficient data — not board-ready.');
       } else {
         toast.error(`Analysis finished with status: ${response.status}`);
       }
@@ -133,14 +177,12 @@ export function IntelligenceProvider({ children }: { children: React.ReactNode }
       const message = err instanceof Error ? err.message : 'Query failed.';
       setError(message);
       setActiveStage(null);
-      setStageLogs({
-        search: [`→ query failed: ${message}`],
-        fetch: [],
-        synthesize: [],
-      });
+      setStageLogs((prev) => ({
+        ...prev,
+        synthesize: [...prev.synthesize, `✗ ${message}`],
+      }));
       toast.error(message);
     } finally {
-      window.clearInterval(stageTimer);
       if (runIdRef.current === runId) {
         setIsRunning(false);
       }
@@ -157,6 +199,7 @@ export function IntelligenceProvider({ children }: { children: React.ReactNode }
         lastResponse,
         error,
         stageLogs,
+        sourcePreflight,
         runQuery,
       }}
     >
@@ -171,4 +214,8 @@ export function useIntelligence() {
     throw new Error('useIntelligence must be used within IntelligenceProvider');
   }
   return ctx;
+}
+
+export function hasPipelineActivity(logs: StageLogs): boolean {
+  return Object.values(logs).some((entries) => entries.length > 0);
 }

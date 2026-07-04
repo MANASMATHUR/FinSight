@@ -1,11 +1,13 @@
 import asyncio
+import json
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
-from api.models.schemas import QueryRequest, QueryResponse, QueryType
+from api.models.schemas import QueryRequest, QueryResponse, QueryType, PipelineEvent
 from api.services.agent_workflows import agent_workflows
+from api.services.pipeline import PipelineEmitter
 from api.core.config import settings
 from api.core.logger import logger
 import openai
@@ -83,11 +85,17 @@ def _ensure_api_configured() -> None:
         ),
     )
 
-async def _run_intelligence_query(query: str, query_type: QueryType) -> QueryResponse:
+async def _run_intelligence_query(
+    query: str,
+    query_type: QueryType,
+    emitter: PipelineEmitter | None = None,
+) -> QueryResponse:
     _ensure_api_configured()
     try:
         return await asyncio.wait_for(
-            agent_workflows.process_query(query=query, query_type=query_type),
+            agent_workflows.process_query(
+                query=query, query_type=query_type, emitter=emitter
+            ),
             timeout=settings.workflow_timeout_seconds,
         )
     except asyncio.TimeoutError as exc:
@@ -110,9 +118,64 @@ async def health_check():
         "runtime": settings.runtime,
         "workflow_timeout_seconds": settings.workflow_timeout_seconds,
         "use_search_snippets_only": settings.use_search_snippets_only,
+        "analysis_mode": settings.analysis_mode,
         "llm_model": settings.llm_model,
         "cors_origins": settings.allowed_origins,
     }
+
+@app.post("/api/v1/intelligence/query/stream")
+async def query_intelligence_stream(request: QueryRequest):
+    logger.info(f"Received streaming query: {request.query_type}")
+    _ensure_api_configured()
+    queue: asyncio.Queue = asyncio.Queue()
+
+    async def on_event(event: PipelineEvent) -> None:
+        await queue.put({"type": "pipeline", "data": event.model_dump()})
+
+    emitter = PipelineEmitter(on_event=on_event)
+
+    async def run_workflow() -> None:
+        try:
+            result = await asyncio.wait_for(
+                agent_workflows.process_query(
+                    query=request.query,
+                    query_type=request.query_type,
+                    emitter=emitter,
+                ),
+                timeout=settings.workflow_timeout_seconds,
+            )
+            await queue.put({"type": "result", "data": result.model_dump(mode="json")})
+        except asyncio.TimeoutError:
+            await queue.put(
+                {
+                    "type": "error",
+                    "data": {
+                        "message": "Analysis timed out before synthesis could complete.",
+                    },
+                }
+            )
+        except Exception as exc:
+            logger.exception("Streaming intelligence workflow failed")
+            await queue.put({"type": "error", "data": {"message": str(exc)}})
+        finally:
+            await queue.put(None)
+
+    async def event_generator():
+        task = asyncio.create_task(run_workflow())
+        try:
+            while True:
+                item = await queue.get()
+                if item is None:
+                    break
+                yield f"data: {json.dumps(item)}\n\n"
+        finally:
+            await task
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 @app.post("/api/v1/intelligence/query", response_model=QueryResponse)
 async def query_intelligence(request: QueryRequest):

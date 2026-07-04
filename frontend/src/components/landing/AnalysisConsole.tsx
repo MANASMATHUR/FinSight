@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Loader2, Play } from 'lucide-react';
-import { useIntelligence } from '../../context/IntelligenceContext';
+import { useIntelligence, hasPipelineActivity } from '../../context/IntelligenceContext';
 import { QUERY_TYPE_LABELS, type QueryType } from '../../lib/api';
 import { IntelligenceReport } from './IntelligenceReport';
+import { LivePipelinePanel } from './LivePipelinePanel';
+import { SourceQualityMeter } from './SourceQualityMeter';
 
 const QUERY_TYPES = Object.keys(QUERY_TYPE_LABELS) as QueryType[];
 
@@ -11,7 +13,7 @@ const PLACEHOLDERS: Record<QueryType, string> = {
   regulatory: 'Latest SBV circular on foreign capital limits for fintech',
   competitor: 'Top bubble tea brands by storefront density in District 1',
   real_estate: 'Commercial rent per m² — District 1 HCMC retail',
-  mobility: 'Grab vs Be base fare and per-km pricing in Hanoi',
+  mobility: 'GrabFood vs ShopeeFood delivery fees — District 7 HCMC',
   general: 'Market intelligence query for Vietnam expansion',
 };
 
@@ -22,10 +24,22 @@ export function AnalysisConsole() {
     error,
     currentQuery,
     currentQueryType,
+    activeStage,
+    stageLogs,
+    sourcePreflight,
     runQuery,
   } = useIntelligence();
   const [query, setQuery] = useState('');
   const [queryType, setQueryType] = useState<QueryType>('competitor');
+
+  useEffect(() => {
+    if (currentQuery) {
+      setQuery(currentQuery);
+    }
+    if (currentQueryType) {
+      setQueryType(currentQueryType);
+    }
+  }, [currentQuery, currentQueryType]);
 
   const handleRun = () => {
     void runQuery(query, queryType);
@@ -38,6 +52,8 @@ export function AnalysisConsole() {
   };
 
   const result = lastResponse?.results[0];
+  const showPipeline = isRunning || hasPipelineActivity(stageLogs);
+  const lastStatus = lastResponse?.status;
 
   return (
     <section
@@ -52,10 +68,11 @@ export function AnalysisConsole() {
             Intelligence Console
           </h4>
           <h2 className="font-serif-display text-4xl md:text-5xl text-white tracking-tight leading-[1.1]">
-            Structured market intel. <span className="text-fs-gold italic">Board-ready.</span>
+            Structured market intel. <span className="text-fs-gold italic">Honest confidence.</span>
           </h2>
-          <p className="mt-4 font-sans-fs text-sm text-white/50 max-w-xl leading-relaxed">
-            Institutional desk notes for credit committees, expansion directors, and compliance teams — formatted for decision-making, not casual reading.
+          <p className="mt-4 font-sans-fs text-sm text-white/50 max-w-2xl leading-relaxed">
+            Live search → full page fetch → fact extraction → synthesis. Vietnam editorial sources
+            are prioritized; thin or placeholder-heavy data fails visibly.
           </p>
         </div>
 
@@ -103,14 +120,26 @@ export function AnalysisConsole() {
             </button>
           </div>
 
-          {isRunning && (
-            <div className="flex items-center gap-3 py-8 justify-center font-mono-fs text-xs text-fs-gold animate-pulse">
-              Search → Fetch → Synthesize — building structured report…
+          {showPipeline && (
+            <div className="space-y-3">
+              <div className="font-mono-fs text-[0.65rem] text-fs-gold uppercase tracking-widest">
+                {isRunning ? 'Live pipeline trace' : 'Pipeline trace'}
+              </div>
+              {sourcePreflight && (
+                <SourceQualityMeter preflight={sourcePreflight} />
+              )}
+              <LivePipelinePanel activeStage={activeStage} stageLogs={stageLogs} />
             </div>
           )}
 
           {(lastResponse || error) && !isRunning && (
             <div className="border-t border-white/10 pt-6">
+              {lastStatus === 'insufficient_data' && (
+                <div className="mb-6 p-4 rounded-lg border border-fs-red/40 bg-fs-red/10 font-sans-fs text-sm text-fs-red/90">
+                  This query did not meet the bar for board-ready intelligence. Review the source trace,
+                  coverage gaps, and gap analysis below — do not present KPI cards as verified.
+                </div>
+              )}
               {currentQuery && (
                 <div className="font-mono-fs text-[0.65rem] text-white/40 uppercase tracking-widest mb-6">
                   Query: <span className="text-white/70 normal-case">{currentQuery}</span>
@@ -128,6 +157,8 @@ export function AnalysisConsole() {
                   result={result}
                   queryType={currentQueryType ?? lastResponse.query_type}
                   status={lastResponse.status}
+                  dataQuality={lastResponse.data_quality}
+                  analysisText={lastResponse.analysis}
                 />
               )}
             </div>

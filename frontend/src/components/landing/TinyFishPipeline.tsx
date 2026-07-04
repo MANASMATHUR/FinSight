@@ -4,17 +4,15 @@ import type { QueryType } from '../../lib/api';
 
 const QUERIES: { text: string; type: QueryType }[] = [
   { text: 'Rental rates - 200m² retail - District 1 HCMC', type: 'real_estate' },
-  { text: 'Highlands vs Phuc Long pricing - Thao Dien', type: 'competitor' },
-  { text: 'Grab vs Be delivery density - Ba Dinh Hanoi', type: 'mobility' },
-  { text: 'Vacant F&B storefronts - Hoan Kiem - Q3 2026', type: 'competitor' },
+  { text: 'Highlands Coffee vs Phuc Long combo pricing in Thao Dien', type: 'competitor' },
+  { text: 'Compare uncollateralized SME loan rates - VPBank vs Techcombank', type: 'sme_loan' },
+  { text: 'Vietnam bank eKYC regulations 2025 SBV', type: 'regulatory' },
 ];
 
 export function TinyFishPipeline() {
   const {
     isRunning,
-    activeStage,
     currentQuery,
-    stageLogs,
     runQuery,
   } = useIntelligence();
 
@@ -39,6 +37,10 @@ export function TinyFishPipeline() {
             One query. Three TinyFish stages.<br />
             <span className="text-fs-gold italic">Structured truth.</span>
           </h2>
+          <p className="mt-4 max-w-2xl font-sans-fs text-sm leading-relaxed text-white/55">
+            This section explains the pipeline. The full live trace appears once in the
+            `Intelligence Console` below, so the same run details are not repeated twice.
+          </p>
         </div>
 
         <div className="flex flex-wrap gap-4 mb-16">
@@ -59,49 +61,38 @@ export function TinyFishPipeline() {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 relative">
-          <div className="hidden lg:block absolute top-[28px] left-[15%] right-[15%] h-[1px] bg-white/10 z-0">
-            {activeStage && (
-              <div
-                className="h-full bg-fs-gold w-1/3 absolute transition-all duration-1000 shadow-[0_0_10px_#e6b450]"
-                style={{
-                  left:
-                    activeStage === 'search'
-                      ? '0%'
-                      : activeStage === 'fetch'
-                        ? '33%'
-                        : '66%',
-                  opacity: 0.8,
-                }}
-              />
-            )}
-          </div>
-
           <StageCard
             num="01"
             title="Search"
             sub="TinyFish Search API"
             desc="Dynamic market discovery"
-            isActive={activeStage === 'search'}
-            logs={stageLogs.search}
-            isComplete={stageLogs.search.length > 0 && activeStage !== 'search'}
+            bullets={[
+              'Expands one business query into multiple Vietnam-specific search angles.',
+              'Prioritizes local domains, operator pages, banks, regulators, and editorial coverage.',
+              'Ranks results before any fetch or synthesis begins.',
+            ]}
           />
           <StageCard
             num="02"
             title="Fetch"
             sub="TinyFish Fetch API"
             desc="Headless JS · anti-bot bypass"
-            isActive={activeStage === 'fetch'}
-            logs={stageLogs.fetch}
-            isComplete={stageLogs.fetch.length > 0 && activeStage !== 'fetch'}
+            bullets={[
+              'Fetches full page content from shortlisted sources, including JS-heavy pages when possible.',
+              'Drops empty, weak, or low-signal pages before synthesis.',
+              'Builds a source bundle with enough context for a desk-quality memo.',
+            ]}
           />
           <StageCard
             num="03"
             title="Synthesize"
             sub="FinSight LLM Layer"
             desc="Token-efficient extraction"
-            isActive={activeStage === 'synthesize'}
-            logs={stageLogs.synthesize}
-            isComplete={stageLogs.synthesize.length > 0 && activeStage !== 'synthesize'}
+            bullets={[
+              'Extracts concrete facts first, then writes the memo from admissible evidence only.',
+              'Separates verified metrics from gaps, caveats, and directional signals.',
+              'Returns the detailed report in the console below.',
+            ]}
           />
         </div>
       </div>
@@ -114,48 +105,30 @@ function StageCard({
   title,
   sub,
   desc,
-  isActive,
-  logs,
-  isComplete,
+  bullets,
 }: {
   num: string;
   title: string;
   sub: string;
   desc: string;
-  isActive: boolean;
-  logs: string[];
-  isComplete: boolean;
+  bullets: string[];
 }) {
   return (
     <div
-      className={`relative p-8 rounded-xl border transition-all duration-500 bg-fs-ink z-10 min-h-[280px]
-      ${isActive ? 'border-fs-gold shadow-[0_0_30px_rgba(230,180,80,0.15)]' : isComplete ? 'border-white/20' : 'border-white/5'}
-    `}
+      className="relative min-h-[280px] rounded-xl border border-white/10 bg-fs-ink p-8 transition-all duration-500"
     >
-      <div
-        className={`absolute top-6 right-6 w-2 h-2 rounded-full transition-all duration-300
-        ${isActive ? 'bg-fs-gold scale-150 animate-pulse shadow-[0_0_8px_#e6b450]' : isComplete ? 'bg-fs-gold/50' : 'bg-white/10'}
-      `}
-      />
+      <div className="absolute right-6 top-6 h-2 w-2 rounded-full bg-fs-gold/50" />
 
       <div className="font-mono-fs text-[0.65rem] text-white/40 mb-4">{num}</div>
       <h3 className="font-serif-display text-3xl text-white mb-1">{title}</h3>
       <div className="font-sans-fs font-semibold text-fs-gold text-[0.65rem] uppercase tracking-widest mb-1">{sub}</div>
       <div className="font-sans-fs text-white/50 text-xs mb-8 pb-6 border-b border-white/10">{desc}</div>
 
-      <div className="font-mono-fs text-[0.65rem] text-white/70 space-y-2">
-        {logs.length === 0 && !isActive && (
-          <div className="text-white/30 italic">Waiting for query…</div>
-        )}
-        {logs.map((log, i) => (
-          <div key={i} className="animate-in fade-in slide-in-from-bottom-2 duration-300">
-            {log}
-          </div>
+      <ul className="space-y-3 font-mono-fs text-[0.65rem] text-white/70">
+        {bullets.map((bullet, i) => (
+          <li key={i}>{bullet}</li>
         ))}
-        {isActive && (
-          <div className="opacity-50 animate-pulse">_</div>
-        )}
-      </div>
+      </ul>
     </div>
   );
 }

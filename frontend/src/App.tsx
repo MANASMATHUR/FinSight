@@ -1,4 +1,5 @@
 import React from 'react';
+import { Analytics } from '@vercel/analytics/react';
 import { Toaster } from 'sonner';
 import './styles.css';
 import { IntelligenceProvider } from './context/IntelligenceContext';
@@ -39,6 +40,7 @@ export default function App() {
           },
         }}
       />
+      <Analytics />
     </IntelligenceProvider>
   );
 }

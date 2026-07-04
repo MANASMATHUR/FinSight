@@ -12,8 +12,8 @@ const MATRIX_DRAWERS = [
     sub: 'Competitor pricing · density · share-of-voice',
     icon: Search,
     queries: [
-      'Top 10 bubble tea brands by storefront density in District 1',
-      'Average lunch combo pricing - Gong Cha vs KOI - Q3',
+      'Highlands Coffee vs Phuc Long combo pricing in Thao Dien',
+      'Top bubble tea brands by storefront density in District 1 HCMC',
     ],
     output: `{
   "category": "f&b - bubble_tea",
@@ -32,7 +32,7 @@ const MATRIX_DRAWERS = [
     icon: Activity,
     queries: [
       'Compare uncollateralized SME loan rates - VPBank vs Techcombank',
-      'Retail shop house collateral valuation average - Thao Dien',
+      'Collateral-backed SME loan rates - Vietcombank vs BIDV',
     ],
     output: `{
   "segment": "sme_uncollateralized",
@@ -50,7 +50,7 @@ const MATRIX_DRAWERS = [
     icon: ShieldCheck,
     queries: [
       'New SBV circulars on foreign capital injection limits - Fintech',
-      'Commercial zoning changes - District 2 - Q4 2025',
+      'Vietnam bank eKYC regulations 2025 SBV',
     ],
     output: `{
   "sector": "fintech_fdi",
@@ -160,6 +160,7 @@ export function QueryMatrix() {
                           result={liveResult}
                           queryType={currentQueryType}
                           status={lastResponse?.status ?? 'success'}
+                          dataQuality={lastResponse?.data_quality}
                           compact
                         />
                       ) : (
