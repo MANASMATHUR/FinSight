@@ -70,10 +70,6 @@ export function AnalysisConsole() {
           <h2 className="font-serif-display text-4xl md:text-5xl text-white tracking-tight leading-[1.1]">
             Structured market intel. <span className="text-fs-gold italic">Honest confidence.</span>
           </h2>
-          <p className="mt-4 font-sans-fs text-sm text-white/50 max-w-2xl leading-relaxed">
-            Live search → full page fetch → fact extraction → synthesis. Vietnam editorial sources
-            are prioritized; thin or placeholder-heavy data fails visibly.
-          </p>
         </div>
 
         <div className="rounded-xl border border-white/10 bg-fs-night/80 p-6 md:p-8 space-y-6">
